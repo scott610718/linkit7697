@@ -1,0 +1,1753 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>OS-520 智慧實體開關控制器</title>
+
+  <!-- iOS / Android PWA 基本 Meta 標籤 -->
+  <meta name="theme-color" content="#0b1f3a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="OS-520開關" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- 透過 CDN 載入 MQTT.js（支援 WebSocket WSS 連線） -->
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+
+  <style>
+    :root {
+      --bg-1: #071426;
+      --bg-2: #0d2b45;
+      --bg-3: #0f4c5c;
+      --bg-4: #126b6e;
+      --glass-bg: rgba(255, 255, 255, 0.11);
+      --glass-border: rgba(255, 255, 255, 0.22);
+      --glass-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      --text-main: #f4f9fc;
+      --text-sub: rgba(230, 244, 250, 0.78);
+      --accent: #2dd4bf;
+      --accent-dark: #0f766e;
+      --danger: #f87171;
+      --warn: #fbbf24;
+      --success: #34d399;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      color: var(--text-main);
+      background: linear-gradient(135deg, var(--bg-1), var(--bg-2), var(--bg-3), var(--bg-4));
+      background-size: 300% 300%;
+      animation: gradientFlow 16s ease infinite;
+      overflow-x: hidden;
+    }
+
+    @keyframes gradientFlow {
+      0%   { background-position: 0% 50%; }
+      50%  { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    /* 主容器適配手機安全區域 */
+    .app-shell {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: calc(14px + var(--safe-top)) 16px calc(22px + var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 100dvh;
+    }
+
+    /* 玻璃擬態卡片 */
+    .glass-card {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      border-radius: 22px;
+      box-shadow: var(--glass-shadow);
+    }
+
+    /* PWA 安裝提示橫幅 */
+    .install-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: 16px;
+      background: linear-gradient(90deg, rgba(45, 212, 191, 0.22), rgba(14, 165, 233, 0.22));
+      border: 1px solid rgba(45, 212, 191, 0.45);
+      font-size: 13px;
+    }
+    .install-banner.show { display: flex; }
+    .install-banner-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .install-banner-text strong { font-size: 13.5px; color: #ffffff; }
+    .install-banner-text span { font-size: 12px; color: var(--text-sub); }
+    .btn-install-now {
+      border: none;
+      border-radius: 12px;
+      padding: 8px 12px;
+      background: var(--accent);
+      color: #052e2b;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* 頂部資訊與工具列 */
+    .top-bar {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .user-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .user-name {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+    }
+    .badge-admin {
+      background: rgba(251, 191, 36, 0.22);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+    }
+    .badge-user {
+      background: rgba(45, 212, 191, 0.2);
+      border: 1px solid rgba(45, 212, 191, 0.5);
+      color: #99f6e4;
+    }
+    .badge-mode {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--text-sub);
+    }
+
+    .conn-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-sub);
+      background: rgba(0, 0, 0, 0.22);
+      padding: 5px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #94a3b8;
+      box-shadow: 0 0 8px rgba(148, 163, 184, 0.6);
+    }
+    .status-dot.connected {
+      background: var(--success);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.9);
+    }
+    .status-dot.connecting {
+      background: var(--warn);
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+    }
+    .status-dot.error {
+      background: var(--danger);
+      box-shadow: 0 0 10px rgba(248, 113, 113, 0.85);
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn-pill {
+      flex: 1;
+      min-width: 92px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-main);
+      border-radius: 12px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.2s ease;
+    }
+    .btn-pill:active { transform: scale(0.96); }
+    .btn-pill:hover { background: rgba(255, 255, 255, 0.18); }
+    .btn-pill.lock-btn {
+      background: rgba(248, 113, 113, 0.18);
+      border-color: rgba(248, 113, 113, 0.42);
+      color: #fecaca;
+    }
+    .hidden { display: none !important; }
+
+    /* 中央擬真 OS-520 翹板開關卡片 */
+    .switch-stage {
+      padding: 22px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+    .stage-header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-sub);
+    }
+    .switch-state-pill {
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12.5px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .switch-state-pill.state-on {
+      background: rgba(52, 211, 153, 0.22);
+      border-color: rgba(52, 211, 153, 0.6);
+      color: #a7f3d0;
+    }
+    .switch-state-pill.state-off {
+      background: rgba(148, 163, 184, 0.22);
+      border-color: rgba(148, 163, 184, 0.5);
+      color: #e2e8f0;
+    }
+
+    /* OS-520 台灣明裝翹板開關實體擬真結構 */
+    .os520-wrapper {
+      perspective: 750px;
+      padding: 8px 0;
+    }
+    .os520-base {
+      width: 196px;
+      height: 248px;
+      border-radius: 18px;
+      background: linear-gradient(145deg, #4b362b, #2c1e18);
+      padding: 13px;
+      box-shadow:
+        0 20px 36px rgba(0, 0, 0, 0.55),
+        inset 0 2px 3px rgba(255, 255, 255, 0.16),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .os520-faceplate {
+      width: 100%;
+      height: 100%;
+      border-radius: 11px;
+      background: linear-gradient(160deg, #faf6ee, #e8e0cf);
+      box-shadow:
+        inset 0 2px 4px rgba(255, 255, 255, 0.9),
+        inset 0 -3px 6px rgba(120, 105, 85, 0.35),
+        0 4px 10px rgba(0, 0, 0, 0.35);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    /* 上下明裝螺絲飾點 */
+    .os520-screw {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #d6cbb8, #9c8f7a);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .os520-screw.top { top: 14px; }
+    .os520-screw.bottom { bottom: 14px; }
+    .os520-brand {
+      position: absolute;
+      bottom: 30px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: #9b8e78;
+    }
+
+    /* 翹板槽與立體翹板 */
+    .os520-slot {
+      width: 96px;
+      height: 136px;
+      border-radius: 8px;
+      background: #231914;
+      padding: 5px;
+      box-shadow:
+        inset 0 4px 10px rgba(0, 0, 0, 0.75),
+        0 1px 0 rgba(255, 255, 255, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-style: preserve-3d;
+    }
+    .os520-rocker {
+      width: 100%;
+      height: 100%;
+      border-radius: 6px;
+      background: linear-gradient(180deg, #fffdf8 0%, #eee6d6 50%, #dcd1bd 100%);
+      position: relative;
+      transform-origin: center center;
+      transform: rotateX(0deg);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+      box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 0;
+    }
+    .os520-rocker::after {
+      content: "";
+      position: absolute;
+      left: 10%;
+      right: 10%;
+      top: 50%;
+      height: 2px;
+      background: rgba(120, 106, 86, 0.25);
+      transform: translateY(-50%);
+    }
+    /* ON 狀態：上方壓下、下方翹起，紅點亮顯 */
+    .os520-rocker.state-on {
+      transform: rotateX(18deg);
+      box-shadow: 0 -8px 14px rgba(0, 0, 0, 0.35), inset 0 -6px 10px rgba(130, 115, 92, 0.35);
+    }
+    /* OFF 狀態：下方壓下、上方翹起 */
+    .os520-rocker.state-off {
+      transform: rotateX(-18deg);
+      box-shadow: 0 10px 16px rgba(0, 0, 0, 0.4), inset 0 6px 10px rgba(130, 115, 92, 0.3);
+    }
+
+    .os520-red-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #9f2d2d;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+    .os520-rocker.state-on .os520-red-dot {
+      background: #ef4444;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.5);
+    }
+    .os520-off-mark {
+      width: 12px;
+      height: 3px;
+      border-radius: 2px;
+      background: #8a7f6c;
+    }
+
+    /* 控制按鈕組 */
+    .control-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .btn-cmd {
+      border: none;
+      border-radius: 16px;
+      padding: 15px 12px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      color: #ffffff;
+      transition: transform 0.12s ease, opacity 0.2s ease, filter 0.2s ease;
+      box-shadow: 0 10px 20px rgba(0, 0, 0, 0.28);
+    }
+    .btn-cmd:active { transform: scale(0.96); }
+    .btn-cmd:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      filter: grayscale(0.35);
+    }
+    .btn-on {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+    .btn-off {
+      background: linear-gradient(135deg, #64748b, #334155);
+    }
+    .btn-neutral {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, rgba(45, 212, 191, 0.25), rgba(14, 165, 233, 0.25));
+      border: 1px solid rgba(45, 212, 191, 0.45);
+      font-size: 14px;
+      padding: 12px;
+    }
+
+    /* 底部可展開即時通訊紀錄區 */
+    .comm-drawer {
+      overflow: hidden;
+    }
+    .comm-header {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      padding: 13px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .comm-body {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.3s ease;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .comm-drawer.open .comm-body {
+      max-height: 230px;
+    }
+    .comm-log-list {
+      height: 185px;
+      overflow-y: auto;
+      padding: 10px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #d1fae5;
+      background: rgba(0, 0, 0, 0.26);
+    }
+    .comm-log-item { margin-bottom: 4px; word-break: break-all; }
+    .comm-log-item.err { color: #fca5a5; }
+    .comm-log-item.warn { color: #fde68a; }
+    .comm-footer {
+      display: flex;
+      justify-content: flex-end;
+      padding: 6px 12px;
+      background: rgba(0, 0, 0, 0.18);
+    }
+    .btn-mini {
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-sub);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    /* 全螢幕玻璃擬態 PIN 碼鎖覆蓋層 */
+    .pin-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: rgba(5, 18, 34, 0.72);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(20px + var(--safe-top)) 18px calc(20px + var(--safe-bottom));
+    }
+    .pin-card {
+      width: 100%;
+      max-width: 360px;
+      padding: 26px 22px 22px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+    .pin-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+    }
+    .pin-subtitle {
+      margin: -8px 0 0;
+      font-size: 12.5px;
+      color: var(--text-sub);
+    }
+    .pin-dots {
+      display: flex;
+      gap: 16px;
+      margin: 6px 0;
+    }
+    .pin-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.5);
+      background: transparent;
+      transition: all 0.15s ease;
+    }
+    .pin-dot.filled {
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(45, 212, 191, 0.8);
+      transform: scale(1.1);
+    }
+    .pin-dots.error .pin-dot {
+      background: var(--danger);
+      border-color: var(--danger);
+      box-shadow: 0 0 12px rgba(248, 113, 113, 0.85);
+    }
+    .pin-dots.shake {
+      animation: shakeX 0.42s ease;
+    }
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-10px); }
+      40%, 80% { transform: translateX(10px); }
+    }
+    .pin-msg {
+      min-height: 18px;
+      font-size: 12.5px;
+      color: #fde68a;
+    }
+    .pin-msg.err { color: #fca5a5; }
+    .keypad {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .key-btn {
+      height: 58px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.11);
+      color: #ffffff;
+      font-size: 22px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    .key-btn:active {
+      transform: scale(0.93);
+      background: rgba(45, 212, 191, 0.35);
+    }
+    .key-btn.fn {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-sub);
+    }
+    .pin-footer-links {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+      margin-top: 4px;
+    }
+    .link-btn {
+      border: none;
+      background: transparent;
+      color: #99f6e4;
+      font-size: 12.5px;
+      cursor: pointer;
+      padding: 4px 2px;
+      text-decoration: underline;
+    }
+
+    /* 通用彈窗（設定、紀錄、安裝引導） */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(3, 12, 24, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(16px + var(--safe-top)) 14px calc(16px + var(--safe-bottom));
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      max-height: 86dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: rgba(11, 31, 54, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 22px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+    }
+    .modal-header {
+      padding: 15px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .modal-header h3 { margin: 0; font-size: 16.5px; }
+    .modal-close {
+      border: none;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 13.5px;
+    }
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .form-group label {
+      font-size: 12.5px;
+      color: var(--text-sub);
+      font-weight: 600;
+    }
+    .form-control {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(0, 0, 0, 0.28);
+      color: #ffffff;
+      font-size: 13.5px;
+      outline: none;
+      user-select: text;
+    }
+    .form-control:focus {
+      border-color: var(--accent);
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+    .btn-primary {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 16px;
+      background: var(--accent);
+      color: #052e2b;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 12px;
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* 管理者操作紀錄清單 */
+    .log-record-card {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-record-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .log-record-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-sub);
+    }
+    .res-ok { color: #6ee7b7; }
+    .res-deny { color: #fca5a5; }
+
+    /* Toast 提示 */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(24px + var(--safe-bottom));
+      transform: translateX(-50%) translateY(20px);
+      z-index: 1200;
+      background: rgba(6, 20, 38, 0.92);
+      border: 1px solid rgba(45, 212, 191, 0.55);
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 全螢幕玻璃擬態 4 碼 PIN 碼鎖 -->
+  <div id="pinOverlay" class="pin-overlay">
+    <div class="glass-card pin-card">
+      <div style="font-size: 32px;">🔐</div>
+      <h2 class="pin-title">OS-520 開關安全鎖</h2>
+      <p id="pinModeHint" class="pin-subtitle">請輸入 4 碼使用者 PIN 碼解鎖</p>
+
+      <div id="pinDots" class="pin-dots">
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+        <div class="pin-dot"></div>
+      </div>
+
+      <div id="pinMsg" class="pin-msg"></div>
+
+      <div class="keypad">
+        <button class="key-btn" data-key="1">1</button>
+        <button class="key-btn" data-key="2">2</button>
+        <button class="key-btn" data-key="3">3</button>
+        <button class="key-btn" data-key="4">4</button>
+        <button class="key-btn" data-key="5">5</button>
+        <button class="key-btn" data-key="6">6</button>
+        <button class="key-btn" data-key="7">7</button>
+        <button class="key-btn" data-key="8">8</button>
+        <button class="key-btn" data-key="9">9</button>
+        <button class="key-btn fn" data-key="CLEAR">清除</button>
+        <button class="key-btn" data-key="0">0</button>
+        <button class="key-btn fn" data-key="BACK">⌫</button>
+      </div>
+
+      <div class="pin-footer-links">
+        <button id="btnPinSettings" class="link-btn">⚙️ 系統設定</button>
+        <button id="btnPinInstall" class="link-btn hidden">📲 安裝成手機 App</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主控制介面 -->
+  <main class="app-shell">
+    <!-- 瀏覽器模式安裝成 App 橫幅 -->
+    <section id="installBanner" class="install-banner">
+      <div class="install-banner-text">
+        <strong>安裝成手機桌面 App</strong>
+        <span>全螢幕獨立運作，一鍵直達開關控制</span>
+      </div>
+      <button id="btnOpenInstallModal" class="btn-install-now">安裝引導</button>
+    </section>
+
+    <!-- 頂部狀態與工具列 -->
+    <header class="glass-card top-bar">
+      <div class="top-row">
+        <div class="user-info">
+          <span id="uiUserName" class="user-name">未登入</span>
+          <span id="uiRoleBadge" class="badge badge-user">一般</span>
+          <span id="uiModeBadge" class="badge-mode">本機試用模式</span>
+        </div>
+        <div class="conn-status">
+          <span id="mqttDot" class="status-dot"></span>
+          <span id="mqttText">未連線</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnLogs" class="btn-pill hidden">📋 紀錄</button>
+        <button id="btnSettings" class="btn-pill">⚙️ 系統設定</button>
+        <button id="btnLock" class="btn-pill lock-btn">🔒 立即上鎖</button>
+      </div>
+    </header>
+
+    <!-- 中央 OS-520 擬真翹板開關與控制按鈕 -->
+    <section class="glass-card switch-stage">
+      <div class="stage-header">
+        <span>台灣明裝翹板開關（OS-520）</span>
+        <span id="switchStatePill" class="switch-state-pill">狀態：中立 / 未知</span>
+      </div>
+
+      <div class="os520-wrapper">
+        <div class="os520-base">
+          <div class="os520-faceplate">
+            <div class="os520-screw top"></div>
+            <div class="os520-slot">
+              <div id="os520Rocker" class="os520-rocker">
+                <div class="os520-red-dot"></div>
+                <div class="os520-off-mark"></div>
+              </div>
+            </div>
+            <div class="os520-brand">OS-520</div>
+            <div class="os520-screw bottom"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="control-grid">
+        <button id="btnCmdOn" class="btn-cmd btn-on">開啟 (ON)</button>
+        <button id="btnCmdOff" class="btn-cmd btn-off">關閉 (OFF)</button>
+        <button id="btnCmdNeutral" class="btn-cmd btn-neutral">歸位中立 (90°)</button>
+      </div>
+    </section>
+
+    <!-- 底部可展開即時通訊紀錄區 -->
+    <section id="commDrawer" class="glass-card comm-drawer">
+      <button id="btnToggleComm" class="comm-header">
+        <span>📡 即時通訊紀錄</span>
+        <span id="commArrow">▼ 展開</span>
+      </button>
+      <div class="comm-body">
+        <div id="commLogList" class="comm-log-list"></div>
+        <div class="comm-footer">
+          <button id="btnClearComm" class="btn-mini">清除紀錄</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 彈窗 1：系統設定 -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>⚙️ 系統設定</h3>
+        <button class="modal-close" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Google Apps Script Web App 網址（留空為本機試用模式）</label>
+          <div class="input-row">
+            <input id="cfgGasUrl" class="form-control" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+            <button id="btnTestGas" class="btn-secondary">測試連線</button>
+          </div>
+          <small id="gasTestStatus" style="color: var(--text-sub); font-size: 11.5px;">
+            本機試用內建 PIN：9999（管理者）、1234（一般，週一 18:00–22:00）
+          </small>
+        </div>
+
+        <div class="form-group">
+          <label>MQTT Broker WSS 網址（預設 EMQX 專屬通道）</label>
+          <input id="cfgMqttUrl" class="form-control" type="text" placeholder="wss://broker.emqx.io:8084/mqtt" />
+        </div>
+
+        <div class="form-group">
+          <label>MQTT Username（EMQX 免填留空即可）</label>
+          <input id="cfgMqttUser" class="form-control" type="text" placeholder="使用 EMQX 時留空" />
+        </div>
+
+        <div class="form-group">
+          <label>MQTT Password（EMQX 免填留空即可）</label>
+          <input id="cfgMqttPass" class="form-control" type="password" placeholder="使用 EMQX 時留空" />
+        </div>
+
+        <div class="form-group">
+          <label>Client ID 前綴（連線時自動附加 _web_&lt;隨機碼&gt;）</label>
+          <input id="cfgClientPrefix" class="form-control" type="text" placeholder="例如：os520_225035" />
+        </div>
+
+        <div class="input-row">
+          <div class="form-group" style="flex: 1;">
+            <label>指令 Topic</label>
+            <input id="cfgTopicCmd" class="form-control" type="text" placeholder="os520_225035_tw/cmd" />
+          </div>
+          <div class="form-group" style="flex: 1;">
+            <label>狀態 Topic</label>
+            <input id="cfgTopicStatus" class="form-control" type="text" placeholder="os520_225035_tw/status" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>自動上鎖計時設定</label>
+          <select id="cfgAutoLock" class="form-control">
+            <option value="60">閒置 1 分鐘自動上鎖</option>
+            <option value="300">閒置 5 分鐘自動上鎖</option>
+            <option value="hide">關閉／切換分頁即上鎖</option>
+            <option value="never">不自動上鎖</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" data-close="settingsModal">取消</button>
+        <button id="btnSaveSettings" class="btn-primary">儲存並套用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：管理者雲端操作紀錄 -->
+  <div id="logsModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📋 最近 30 筆操作紀錄</h3>
+        <button class="modal-close" data-close="logsModal">✕</button>
+      </div>
+      <div id="logsContainer" class="modal-body">
+        <div style="text-align:center; color: var(--text-sub);">載入中...</div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnRefreshLogs" class="btn-secondary">🔄 重新整理</button>
+        <button class="btn-primary" data-close="logsModal">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：Android / iOS 安裝成手機 App 引導 -->
+  <div id="installModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📲 安裝成手機桌面 App</h3>
+        <button class="modal-close" data-close="installModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="nativeInstallBox" class="hidden" style="text-align:center; padding-bottom: 6px;">
+          <button id="btnTriggerInstall" class="btn-primary" style="width:100%;">⚡ 立即一鍵安裝到主畫面</button>
+        </div>
+
+        <div class="log-record-card">
+          <strong>🤖 Android Chrome 安裝步驟</strong>
+          <span style="color: var(--text-sub); line-height: 1.6;">
+            1. 點擊瀏覽器右上角「<strong>⋮</strong>」選單。<br/>
+            2. 選擇「<strong>安裝應用程式</strong>」或「<strong>加到主畫面</strong>」。<br/>
+            3. 確認後即可於桌面以全螢幕獨立 App 開啟。
+          </span>
+        </div>
+
+        <div class="log-record-card">
+          <strong>🍎 iOS Safari 安裝步驟</strong>
+          <span style="color: var(--text-sub); line-height: 1.6;">
+            1. 請確認使用 <strong>Safari</strong> 瀏覽器開啟本頁。<br/>
+            2. 點擊底部工具列中央的「<strong>分享（↑）</strong>」按鈕。<br/>
+            3. 往下滑選擇「<strong>加入主畫面</strong>」並點選右上角「<strong>新增</strong>」。
+          </span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-primary" data-close="installModal">我知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 訊息條 -->
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. 離屏 Canvas 動態繪製專屬 OS-520 ICON 與動態注入 PWA Manifest
+      // =========================================================================
+
+      function drawOS520Icon(size) {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+
+        // 不透明深藍至青綠背景（符合 iOS / Android ICON 規範）
+        const bgGrad = ctx.createLinearGradient(0, 0, size, size);
+        bgGrad.addColorStop(0, '#091e3a');
+        bgGrad.addColorStop(0.55, '#0f4c5c');
+        bgGrad.addColorStop(1, '#148481');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        // 深咖啡底座
+        const bw = size * 0.56;
+        const bh = size * 0.72;
+        const bx = (size - bw) / 2;
+        const by = (size - bh) / 2;
+        roundRect(ctx, bx, by, bw, bh, size * 0.075);
+        ctx.fillStyle = '#3b2a22';
+        ctx.fill();
+
+        // 米白面板
+        const pad = size * 0.04;
+        roundRect(ctx, bx + pad, by + pad, bw - pad * 2, bh - pad * 2, size * 0.045);
+        ctx.fillStyle = '#f4efe6';
+        ctx.fill();
+
+        // 翹板槽
+        const sw = bw * 0.52;
+        const sh = bh * 0.56;
+        const sx = (size - sw) / 2;
+        const sy = (size - sh) / 2;
+        roundRect(ctx, sx, sy, sw, sh, size * 0.025);
+        ctx.fillStyle = '#241a15';
+        ctx.fill();
+
+        // 翹板本體
+        const rp = size * 0.015;
+        roundRect(ctx, sx + rp, sy + rp, sw - rp * 2, sh - rp * 2, size * 0.018);
+        const rGrad = ctx.createLinearGradient(0, sy, 0, sy + sh);
+        rGrad.addColorStop(0, '#ffffff');
+        rGrad.addColorStop(1, '#ddd2be');
+        ctx.fillStyle = rGrad;
+        ctx.fill();
+
+        // 經典紅點指示
+        ctx.beginPath();
+        ctx.arc(size / 2, sy + sh * 0.25, size * 0.036, 0, Math.PI * 2);
+        ctx.fillStyle = '#ef4444';
+        ctx.fill();
+
+        return canvas.toDataURL('image/png');
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function initDynamicPWA() {
+        const icon180 = drawOS520Icon(180);
+        const icon192 = drawOS520Icon(192);
+        const icon512 = drawOS520Icon(512);
+
+        // 注入 iOS apple-touch-icon 與網頁 favicon
+        const appleLink = document.createElement('link');
+        appleLink.rel = 'apple-touch-icon';
+        appleLink.sizes = '180x180';
+        appleLink.href = icon180;
+        document.head.appendChild(appleLink);
+
+        const favLink = document.createElement('link');
+        favLink.rel = 'icon';
+        favLink.type = 'image/png';
+        favLink.href = icon192;
+        document.head.appendChild(favLink);
+
+        // 動態注入 Web App Manifest（display: standalone）
+        const manifest = {
+          name: 'OS-520 智慧實體開關控制器',
+          short_name: 'OS-520開關',
+          description: 'LinkIt 7697 網路遠端實體按壓二切開關控制器',
+          start_url: window.location.href,
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#071426',
+          theme_color: '#0b1f3a',
+          icons: [
+            { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+            { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+          ]
+        };
+
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const manifestUrl = URL.createObjectURL(blob);
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = manifestUrl;
+        document.head.appendChild(manifestLink);
+      }
+
+      // =========================================================================
+      // 2. 狀態與設定管理（localStorage - 方案 A EMQX 預設值）
+      // =========================================================================
+
+      const STORAGE_KEY = 'os520_pwa_config_v2_emqx';
+      const DEMO_LOGS_KEY = 'os520_demo_logs_v1';
+
+      const DEFAULT_CONFIG = {
+        gasUrl: '',
+        gasVerified: false,
+        mqttUrl: 'wss://broker.emqx.io:8084/mqtt',
+        mqttUser: '',
+        mqttPass: '',
+        clientPrefix: 'os520_225035',
+        topicCmd: 'os520_225035_tw/cmd',
+        topicStatus: 'os520_225035_tw/status',
+        autoLock: '300'
+      };
+
+      let config = loadConfig();
+      let currentUser = null;        // { pin, name, role }
+      let pinBuffer = '';
+      let isPinChecking = false;
+      let mqttClient = null;
+      let cmdCooldownTimer = null;
+      let autoLockTimer = null;
+      let deferredPrompt = null;
+
+      function loadConfig() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? Object.assign({}, DEFAULT_CONFIG, JSON.parse(raw)) : Object.assign({}, DEFAULT_CONFIG);
+        } catch (e) {
+          return Object.assign({}, DEFAULT_CONFIG);
+        }
+      }
+
+      function saveConfig() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      }
+
+      function isCloudMode() {
+        return Boolean(config.gasUrl && config.gasUrl.trim().startsWith('https://'));
+      }
+
+      // =========================================================================
+      // 3. DOM 參照與通用回饋（Toast、震動、通訊紀錄）
+      // =========================================================================
+
+      const $ = (id) => document.getElementById(id);
+
+      function vibrate(pattern) {
+        if (navigator.vibrate) {
+          try { navigator.vibrate(pattern); } catch (_) {}
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+      }
+
+      function appendCommLog(text, level = 'info') {
+        const list = $('commLogList');
+        const now = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+        const div = document.createElement('div');
+        div.className = 'comm-log-item' + (level !== 'info' ? ' ' + level : '');
+        div.textContent = `[${now}] ${text}`;
+        list.appendChild(div);
+        list.scrollTop = list.scrollHeight;
+      }
+
+      // =========================================================================
+      // 4. 驗證引擎（支援本機試用模式與 Google Apps Script 雲端模式）
+      // =========================================================================
+
+      function getTaiwanNow() {
+        const now = new Date();
+        const twStr = now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' });
+        return new Date(twStr);
+      }
+
+      function formatNowTW() {
+        const d = getTaiwanNow();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+
+      function localVerifyPin(pin) {
+        if (pin === '9999') {
+          return { ok: true, user: { name: '系統管理者(本機)', role: '管理者' } };
+        }
+        if (pin === '1234') {
+          const tw = getTaiwanNow();
+          const day = tw.getDay(); // 0=日, 1=一
+          const mins = tw.getHours() * 60 + tw.getMinutes();
+          if (day === 1 && mins >= 18 * 60 && mins <= 22 * 60) {
+            return { ok: true, user: { name: '一般使用者(本機)', role: '一般' } };
+          }
+          return { ok: false, message: '本機試用：1234 僅開放週一 18:00–22:00 使用' };
+        }
+        return { ok: false, message: 'PIN 碼錯誤（試用碼：9999 / 1234）' };
+      }
+
+      function appendDemoLog(userName, action, result) {
+        try {
+          const logs = JSON.parse(localStorage.getItem(DEMO_LOGS_KEY) || '[]');
+          logs.unshift({ timestamp: formatNowTW(), userName, action, result });
+          localStorage.setItem(DEMO_LOGS_KEY, JSON.stringify(logs.slice(0, 30)));
+        } catch (_) {}
+      }
+
+      async function callGasApi(payload) {
+        // 使用 text/plain 避免觸發 CORS OPTIONS 預檢，Google Apps Script 可順利回傳 JSON
+        const resp = await fetch(config.gasUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+          redirect: 'follow'
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return await resp.json();
+      }
+
+      async function verifyPin(pin) {
+        if (!isCloudMode()) {
+          return localVerifyPin(pin);
+        }
+        appendCommLog('向 GAS 雲端驗證 PIN 碼...');
+        return await callGasApi({ action: 'verify', pin });
+      }
+
+      async function authorizeAndLogCommand(cmd) {
+        if (!currentUser) {
+          return { ok: false, message: '尚未解鎖登入' };
+        }
+        if (!isCloudMode()) {
+          const check = localVerifyPin(currentUser.pin);
+          if (!check.ok) {
+            appendDemoLog(currentUser.name, cmd, '拒絕：' + check.message);
+            return check;
+          }
+          appendDemoLog(currentUser.name, cmd, '允許執行(本機)');
+          return { ok: true };
+        }
+
+        appendCommLog(`向 GAS 進行執行前複檢 [${cmd}]...`);
+        return await callGasApi({
+          action: 'execute',
+          pin: currentUser.pin,
+          cmd
+        });
+      }
+
+      // =========================================================================
+      // 5. PIN 碼鎖互動與自動上鎖機制
+      // =========================================================================
+
+      function renderPinDots() {
+        const dots = $('pinDots').querySelectorAll('.pin-dot');
+        dots.forEach((dot, idx) => {
+          dot.classList.toggle('filled', idx < pinBuffer.length);
+        });
+      }
+
+      function triggerPinError(message) {
+        const dotsWrap = $('pinDots');
+        const msgEl = $('pinMsg');
+        dotsWrap.classList.add('error', 'shake');
+        msgEl.textContent = message;
+        msgEl.classList.add('err');
+        vibrate([80, 60, 80]); // 錯誤雙震動回饋
+
+        setTimeout(() => {
+          dotsWrap.classList.remove('error', 'shake');
+          pinBuffer = '';
+          renderPinDots();
+          isPinChecking = false;
+        }, 550);
+      }
+
+      async function handlePinInput(key) {
+        if (isPinChecking) return;
+
+        if (key === 'CLEAR') {
+          pinBuffer = '';
+          $('pinMsg').textContent = '';
+          renderPinDots();
+          return;
+        }
+        if (key === 'BACK') {
+          pinBuffer = pinBuffer.slice(0, -1);
+          renderPinDots();
+          return;
+        }
+        if (/^\d$/.test(key) && pinBuffer.length < 4) {
+          vibrate(15);
+          pinBuffer += key;
+          renderPinDots();
+
+          if (pinBuffer.length === 4) {
+            isPinChecking = true;
+            $('pinMsg').classList.remove('err');
+            $('pinMsg').textContent = isCloudMode() ? '雲端驗證中...' : '本機驗證中...';
+            try {
+              const res = await verifyPin(pinBuffer);
+              if (res && res.ok) {
+                unlockApp({ pin: pinBuffer, name: res.user.name, role: res.user.role });
+              } else {
+                triggerPinError((res && res.message) || '驗證失敗');
+              }
+            } catch (err) {
+              appendCommLog('GAS 驗證連線失敗：' + err.message, 'err');
+              triggerPinError('雲端連線失敗，請檢查 GAS 網址');
+            }
+          }
+        }
+      }
+
+      function unlockApp(user) {
+        currentUser = user;
+        pinBuffer = '';
+        isPinChecking = false;
+        renderPinDots();
+        $('pinMsg').textContent = '';
+        $('pinOverlay').classList.add('hidden');
+
+        // 更新頂部使用者資訊與管理者專屬紀錄按鈕
+        $('uiUserName').textContent = user.name;
+        const badge = $('uiRoleBadge');
+        badge.textContent = user.role;
+        badge.className = 'badge ' + (user.role === '管理者' ? 'badge-admin' : 'badge-user');
+        $('btnLogs').classList.toggle('hidden', user.role !== '管理者');
+        updateModeBadge();
+
+        vibrate(35);
+        showToast(`歡迎回來，${user.name}`);
+        appendCommLog(`已解鎖登入：${user.name}（${user.role}）`);
+        resetAutoLockTimer();
+        connectMQTT();
+      }
+
+      function lockApp(reason) {
+        currentUser = null;
+        pinBuffer = '';
+        isPinChecking = false;
+        renderPinDots();
+        $('pinOverlay').classList.remove('hidden');
+        $('pinMsg').classList.remove('err');
+        $('pinMsg').textContent = reason || '';
+        clearTimeout(autoLockTimer);
+        updateModeBadge();
+      }
+
+      function resetAutoLockTimer() {
+        clearTimeout(autoLockTimer);
+        if (!currentUser) return;
+        const mode = config.autoLock;
+        if (mode === '60' || mode === '300') {
+          const ms = parseInt(mode, 10) * 1000;
+          autoLockTimer = setTimeout(() => {
+            lockApp('閒置超時，已自動上鎖');
+          }, ms);
+        }
+      }
+
+      function updateModeBadge() {
+        const cloud = isCloudMode();
+        $('uiModeBadge').textContent = cloud ? '雲端驗證模式' : '本機試用模式';
+        $('pinModeHint').textContent = cloud
+          ? '雲端驗證模式｜請輸入 4 碼 PIN 碼'
+          : '本機試用模式｜管理者 9999／一般 1234';
+      }
+
+      // =========================================================================
+      // 6. MQTT WebSocket (WSS) 控制與 OS-520 狀態同步
+      // =========================================================================
+
+      function setMqttUiState(state, text) {
+        const dot = $('mqttDot');
+        dot.className = 'status-dot ' + state;
+        $('mqttText').textContent = text;
+      }
+
+      function updateSwitchVisual(statusRaw) {
+        const st = String(statusRaw || '').trim().toUpperCase();
+        const rocker = $('os520Rocker');
+        const pill = $('switchStatePill');
+
+        rocker.classList.remove('state-on', 'state-off');
+        pill.classList.remove('state-on', 'state-off');
+
+        if (st === 'ON') {
+          rocker.classList.add('state-on');
+          pill.classList.add('state-on');
+          pill.textContent = '狀態：開啟 (ON)';
+        } else if (st === 'OFF') {
+          rocker.classList.add('state-off');
+          pill.classList.add('state-off');
+          pill.textContent = '狀態：關閉 (OFF)';
+        } else {
+          pill.textContent = '狀態：中立 (90°)';
+        }
+      }
+
+      function connectMQTT() {
+        if (typeof mqtt === 'undefined') {
+          setMqttUiState('error', 'MQTT 函式庫未載入');
+          appendCommLog('無法載入 mqtt.min.js，請確認網路連線', 'err');
+          return;
+        }
+
+        if (mqttClient) {
+          try { mqttClient.end(true); } catch (_) {}
+          mqttClient = null;
+        }
+
+        const url = (config.mqttUrl || DEFAULT_CONFIG.mqttUrl).trim();
+        const prefix = (config.clientPrefix || DEFAULT_CONFIG.clientPrefix).trim();
+        const rand = Math.random().toString(16).slice(2, 8);
+        const clientId = `${prefix}_web_${rand}`;
+
+        setMqttUiState('connecting', '連線中...');
+        appendCommLog(`連線 MQTT：${url} (ClientID=${clientId})`);
+
+        const options = {
+          clientId,
+          clean: true,
+          connectTimeout: 8000,
+          reconnectPeriod: 4000
+        };
+        if (config.mqttUser) options.username = config.mqttUser.trim();
+        if (config.mqttPass) options.password = config.mqttPass;
+
+        mqttClient = mqtt.connect(url, options);
+
+        mqttClient.on('connect', () => {
+          setMqttUiState('connected', '已連線');
+          appendCommLog('MQTT 伺服器連線成功！');
+          const statusTopic = (config.topicStatus || DEFAULT_CONFIG.topicStatus).trim();
+          mqttClient.subscribe(statusTopic, (err) => {
+            if (err) {
+              appendCommLog(`訂閱 ${statusTopic} 失敗：${err.message}`, 'err');
+            } else {
+              appendCommLog(`已訂閱狀態主題：${statusTopic}`);
+            }
+          });
+        });
+
+        mqttClient.on('reconnect', () => {
+          setMqttUiState('connecting', '重連中...');
+          appendCommLog('MQTT 斷線，嘗試自動重連...', 'warn');
+        });
+
+        mqttClient.on('error', (err) => {
+          setMqttUiState('error', '連線錯誤');
+          appendCommLog('MQTT 錯誤：' + (err.message || err), 'err');
+        });
+
+        mqttClient.on('offline', () => {
+          setMqttUiState('error', '已離線');
+        });
+
+        mqttClient.on('message', (topic, message) => {
+          const payload = message.toString();
+          appendCommLog(`收到 [${topic}]：${payload}`);
+          if (topic === (config.topicStatus || DEFAULT_CONFIG.topicStatus).trim()) {
+            updateSwitchVisual(payload);
+          }
+        });
+      }
+
+      /**
+       * 發送開關指令（含 1 秒防連點鎖定、震動回饋與雲端執行前複檢）
+       */
+      async function sendSwitchCommand(cmd) {
+        if (!currentUser) return;
+        resetAutoLockTimer();
+        vibrate(40);
+
+        // 1 秒防連點鎖定
+        const btns = [$('btnCmdOn'), $('btnCmdOff'), $('btnCmdNeutral')];
+        btns.forEach((b) => (b.disabled = true));
+        clearTimeout(cmdCooldownTimer);
+        cmdCooldownTimer = setTimeout(() => {
+          btns.forEach((b) => (b.disabled = false));
+        }, 1000);
+
+        try {
+          // 步驟 1：執行前二次複檢權限與時段並寫入紀錄
+          const authRes = await authorizeAndLogCommand(cmd);
+          if (!authRes || !authRes.ok) {
+            const msg = (authRes && authRes.message) || '權限或時段驗證未通過';
+            appendCommLog(`拒絕執行 [${cmd}]：${msg}`, 'err');
+            showToast('⛔ ' + msg);
+            vibrate([80, 50, 80]);
+            return;
+          }
+
+          // 步驟 2：透過 MQTT 發布控制指令
+          if (!mqttClient || !mqttClient.connected) {
+            showToast('⚠️ MQTT 尚未連線，請檢查系統設定');
+            appendCommLog(`無法發布 [${cmd}]：MQTT 未連線`, 'warn');
+            return;
+          }
+
+          const cmdTopic = (config.topicCmd || DEFAULT_CONFIG.topicCmd).trim();
+          mqttClient.publish(cmdTopic, cmd, { qos: 0, retain: false });
+          appendCommLog(`已發布指令至 [${cmdTopic}]：${cmd}`);
+          showToast(`已送出指令：${cmd}`);
+        } catch (err) {
+          appendCommLog('執行指令失敗：' + err.message, 'err');
+          showToast('連線異常：' + err.message);
+        }
+      }
+
+      // =========================================================================
+      // 7. 彈窗控制：系統設定、管理者操作紀錄、PWA 安裝引導
+      // =========================================================================
+
+      function openModal(id) {
+        $(id).classList.add('open');
+      }
+      function closeModal(id) {
+        $(id).classList.remove('open');
+      }
+
+      function populateSettingsForm() {
+        $('cfgGasUrl').value = config.gasUrl || '';
+        $('cfgMqttUrl').value = config.mqttUrl || DEFAULT_CONFIG.mqttUrl;
+        $('cfgMqttUser').value = config.mqttUser || '';
+        $('cfgMqttPass').value = config.mqttPass || '';
+        $('cfgClientPrefix').value = config.clientPrefix || DEFAULT_CONFIG.clientPrefix;
+        $('cfgTopicCmd').value = config.topicCmd || DEFAULT_CONFIG.topicCmd;
+        $('cfgTopicStatus').value = config.topicStatus || DEFAULT_CONFIG.topicStatus;
+        $('cfgAutoLock').value = config.autoLock || '300';
+      }
+
+      async function testGasConnection() {
+        const url = $('cfgGasUrl').value.trim();
+        const statusEl = $('gasTestStatus');
+        if (!url) {
+          statusEl.textContent = '目前未填寫網址，將使用「本機試用模式」。';
+          return;
+        }
+        statusEl.textContent = '正在測試 Google Apps Script 連線...';
+        try {
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'ping' }),
+            redirect: 'follow'
+          });
+          const data = await resp.json();
+          if (data && data.ok) {
+            statusEl.textContent = `✅ 連線成功！伺服器台灣時間：${data.serverTime}`;
+            showToast('GAS 雲端測試連線成功');
+          } else {
+            statusEl.textContent = '❌ 回應異常：' + ((data && data.message) || '未知錯誤');
+          }
+        } catch (err) {
+          statusEl.textContent = '❌ 連線失敗：' + err.message;
+        }
+      }
+
+      async function loadAdminLogs() {
+        const container = $('logsContainer');
+        container.innerHTML = '<div style="text-align:center; color: var(--text-sub);">讀取操作紀錄中...</div>';
+
+        try {
+          let logs = [];
+          if (!isCloudMode()) {
+            logs = JSON.parse(localStorage.getItem(DEMO_LOGS_KEY) || '[]');
+          } else {
+            const res = await callGasApi({ action: 'logs', pin: currentUser.pin });
+            if (!res || !res.ok) {
+              container.innerHTML = `<div style="color:#fca5a5;">${(res && res.message) || '無法讀取紀錄'}</div>`;
+              return;
+            }
+            logs = res.logs || [];
+          }
+
+          if (logs.length === 0) {
+            container.innerHTML = '<div style="text-align:center; color: var(--text-sub);">目前尚無操作紀錄</div>';
+            return;
+          }
+
+          container.innerHTML = logs.map((item) => {
+            const ok = String(item.result).includes('允許');
+            return `
+              <div class="log-record-card">
+                <div class="log-record-top">
+                  <span>${escapeHtml(item.userName)} ｜ 動作：${escapeHtml(item.action)}</span>
+                  <span class="${ok ? 'res-ok' : 'res-deny'}">${escapeHtml(item.result)}</span>
+                </div>
+                <div class="log-record-meta">
+                  <span>🕒 ${escapeHtml(item.timestamp)}</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+        } catch (err) {
+          container.innerHTML = `<div style="color:#fca5a5;">讀取失敗：${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // =========================================================================
+      // 8. Standalone 偵測與事件綁定初始化
+      // =========================================================================
+
+      function checkStandaloneMode() {
+        const isStandalone =
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.navigator.standalone === true;
+
+        if (!isStandalone) {
+          $('installBanner').classList.add('show');
+          $('btnPinInstall').classList.remove('hidden');
+        }
+      }
+
+      function bindEvents() {
+        // PIN 鍵盤點擊
+        document.querySelectorAll('.key-btn').forEach((btn) => {
+          btn.addEventListener('click', () => handlePinInput(btn.dataset.key));
+        });
+
+        // 電腦實體鍵盤輸入 PIN 碼
+        window.addEventListener('keydown', (e) => {
+          const pinVisible = !$('pinOverlay').classList.contains('hidden');
+          const anyModalOpen = document.querySelector('.modal-backdrop.open');
+          if (!pinVisible || anyModalOpen) return;
+
+          if (/^\d$/.test(e.key)) {
+            handlePinInput(e.key);
+          } else if (e.key === 'Backspace') {
+            handlePinInput('BACK');
+          } else if (e.key === 'Escape') {
+            handlePinInput('CLEAR');
+          }
+        });
+
+        // 開關按鈕
+        $('btnCmdOn').addEventListener('click', () => sendSwitchCommand('ON'));
+        $('btnCmdOff').addEventListener('click', () => sendSwitchCommand('OFF'));
+        $('btnCmdNeutral').addEventListener('click', () => sendSwitchCommand('NEUTRAL'));
+
+        // 工具列與彈窗按鈕
+        $('btnLock').addEventListener('click', () => lockApp('已手動上鎖'));
+        $('btnSettings').addEventListener('click', () => { populateSettingsForm(); openModal('settingsModal'); });
+        $('btnPinSettings').addEventListener('click', () => { populateSettingsForm(); openModal('settingsModal'); });
+        $('btnLogs').addEventListener('click', () => { openModal('logsModal'); loadAdminLogs(); });
+        $('btnRefreshLogs').addEventListener('click', loadAdminLogs);
+        $('btnTestGas').addEventListener('click', testGasConnection);
+
+        $('btnSaveSettings').addEventListener('click', () => {
+          config.gasUrl = $('cfgGasUrl').value.trim();
+          config.mqttUrl = $('cfgMqttUrl').value.trim() || DEFAULT_CONFIG.mqttUrl;
+          config.mqttUser = $('cfgMqttUser').value.trim();
+          config.mqttPass = $('cfgMqttPass').value;
+          config.clientPrefix = $('cfgClientPrefix').value.trim() || DEFAULT_CONFIG.clientPrefix;
+          config.topicCmd = $('cfgTopicCmd').value.trim() || DEFAULT_CONFIG.topicCmd;
+          config.topicStatus = $('cfgTopicStatus').value.trim() || DEFAULT_CONFIG.topicStatus;
+          config.autoLock = $('cfgAutoLock').value;
+          saveConfig();
+          updateModeBadge();
+          closeModal('settingsModal');
+          showToast('系統設定已儲存');
+          if (currentUser) {
+            resetAutoLockTimer();
+            connectMQTT();
+          }
+        });
+
+        // 通訊紀錄展開/收合
+        $('btnToggleComm').addEventListener('click', () => {
+          const drawer = $('commDrawer');
+          const isOpen = drawer.classList.toggle('open');
+          $('commArrow').textContent = isOpen ? '▲ 收合' : '▼ 展開';
+        });
+        $('btnClearComm').addEventListener('click', () => {
+          $('commLogList').innerHTML = '';
+        });
+
+        // 關閉彈窗按鈕
+        document.querySelectorAll('[data-close]').forEach((btn) => {
+          btn.addEventListener('click', () => closeModal(btn.dataset.close));
+        });
+
+        // PWA 安裝引導
+        $('btnOpenInstallModal').addEventListener('click', () => openModal('installModal'));
+        $('btnPinInstall').addEventListener('click', () => openModal('installModal'));
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          deferredPrompt = e;
+          $('nativeInstallBox').classList.remove('hidden');
+        });
+        $('btnTriggerInstall').addEventListener('click', async () => {
+          if (!deferredPrompt) return;
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          if (outcome === 'accepted') {
+            $('installBanner').classList.remove('show');
+            closeModal('installModal');
+          }
+          deferredPrompt = null;
+        });
+
+        // 頁面隱藏／切換分頁時自動上鎖偵測
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && currentUser && config.autoLock === 'hide') {
+            lockApp('切換分頁已自動上鎖');
+          }
+        });
+
+        // 使用者操作重置閒置計時器
+        ['pointerdown', 'keydown'].forEach((evt) => {
+          window.addEventListener(evt, () => resetAutoLockTimer(), { passive: true });
+        });
+      }
+
+      // 啟動初始化
+      initDynamicPWA();
+      checkStandaloneMode();
+      updateModeBadge();
+      bindEvents();
+      appendCommLog('PWA 控制器初始化完成（EMQX 專屬通道版）');
+    })();
+  </script>
+</body>
+</html>
