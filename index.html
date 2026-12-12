@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>OS-520 智慧實體開關控制器</title>
+  <title>營北國中大門智慧實體開關控制器</title>
 
   <!-- iOS / Android PWA 基本 Meta 標籤 -->
   <meta name="theme-color" content="#0b1f3a" />
@@ -787,7 +787,7 @@
 
       <div class="pin-footer-links">
         <button id="btnPinSettings" class="link-btn">⚙️ 系統設定</button>
-        <button id="btnPinInstall" class="link-btn hidden">📲 安裝成手機 App</button>
+       <!-- <button id="btnPinInstall" class="link-btn hidden">📲 安裝成手機 App</button>-->
       </div>
     </div>
   </div>
@@ -795,6 +795,7 @@
   <!-- 主控制介面 -->
   <main class="app-shell">
     <!-- 瀏覽器模式安裝成 App 橫幅 -->
+   <!--
     <section id="installBanner" class="install-banner">
       <div class="install-banner-text">
         <strong>安裝成手機桌面 App</strong>
@@ -802,14 +803,14 @@
       </div>
       <button id="btnOpenInstallModal" class="btn-install-now">安裝引導</button>
     </section>
-
+    -->
     <!-- 頂部狀態與工具列 -->
     <header class="glass-card top-bar">
       <div class="top-row">
         <div class="user-info">
           <span id="uiUserName" class="user-name">未登入</span>
           <span id="uiRoleBadge" class="badge badge-user">一般</span>
-          <span id="uiModeBadge" class="badge-mode">本機試用模式</span>
+          <!--<span id="uiModeBadge" class="badge-mode">本機試用模式</span>  -->
         </div>
         <div class="conn-status">
           <span id="mqttDot" class="status-dot"></span>
@@ -884,7 +885,7 @@
             <button id="btnTestGas" class="btn-secondary">測試連線</button>
           </div>
           <small id="gasTestStatus" style="color: var(--text-sub); font-size: 11.5px;">
-            本機試用內建 PIN：9999（管理者）、1234（一般，週一 18:00–22:00）
+           <!--  本機試用內建 PIN：9999（管理者）、1234（一般，週一 18:00–22:00）-->
           </small>
         </div>
 
@@ -953,7 +954,7 @@
     </div>
   </div>
 
-  <!-- 彈窗 3：Android / iOS 安裝成手機 App 引導 -->
+  <!-- 彈窗 3：Android / iOS 安裝成手機 App 引導 
   <div id="installModal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
@@ -988,7 +989,7 @@
       </div>
     </div>
   </div>
-
+  -->
   <!-- Toast 訊息條 -->
   <div id="toast" class="toast"></div>
 
@@ -1086,9 +1087,9 @@
 
         // 動態注入 Web App Manifest（display: standalone）
         const manifest = {
-          name: 'OS-520 智慧實體開關控制器',
-          short_name: 'OS-520開關',
-          description: 'LinkIt 7697 網路遠端實體按壓二切開關控制器',
+          name: '營北國中大門智慧實體開關控制器',
+          short_name: '開關',
+          description: '網路遠端實體按壓二切開關控制器',
           start_url: window.location.href,
           display: 'standalone',
           orientation: 'portrait',
@@ -1211,9 +1212,9 @@
           if (day === 1 && mins >= 18 * 60 && mins <= 22 * 60) {
             return { ok: true, user: { name: '一般使用者(本機)', role: '一般' } };
           }
-          return { ok: false, message: '本機試用：1234 僅開放週一 18:00–22:00 使用' };
+          return { ok: false, message: '本機試用 僅開放週一 18:00–22:00 使用' };
         }
-        return { ok: false, message: 'PIN 碼錯誤（試用碼：9999 / 1234）' };
+        return { ok: false, message: 'PIN 碼錯誤' };
       }
 
       function appendDemoLog(userName, action, result) {
@@ -1383,7 +1384,7 @@
         $('uiModeBadge').textContent = cloud ? '雲端驗證模式' : '本機試用模式';
         $('pinModeHint').textContent = cloud
           ? '雲端驗證模式｜請輸入 4 碼 PIN 碼'
-          : '本機試用模式｜管理者 9999／一般 1234';
+         // : '本機試用模式｜管理者 9999／一般 1234';
       }
 
       // =========================================================================
