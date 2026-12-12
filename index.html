@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>OS-520 智慧實體開關控制器</title>
+  <title>營北國中大門控制器</title>
 
   <!-- iOS / Android PWA 基本 Meta 標籤 -->
   <meta name="theme-color" content="#0b1f3a" />
@@ -758,7 +758,7 @@
   <div id="pinOverlay" class="pin-overlay">
     <div class="glass-card pin-card">
       <div style="font-size: 32px;">🔐</div>
-      <h2 class="pin-title">OS-520 開關安全鎖</h2>
+      <h2 class="pin-title">開關安全鎖</h2>
       <p id="pinModeHint" class="pin-subtitle">請輸入 4 碼使用者 PIN 碼解鎖</p>
 
       <div id="pinDots" class="pin-dots">
@@ -827,7 +827,7 @@
     <!-- 中央 OS-520 擬真翹板開關與控制按鈕 -->
     <section class="glass-card switch-stage">
       <div class="stage-header">
-        <span>台灣明裝翹板開關（OS-520）</span>
+        <span>台灣明裝翹板開關</span>
         <span id="switchStatePill" class="switch-state-pill">狀態：中立 / 未知</span>
       </div>
 
@@ -884,7 +884,7 @@
             <button id="btnTestGas" class="btn-secondary">測試連線</button>
           </div>
           <small id="gasTestStatus" style="color: var(--text-sub); font-size: 11.5px;">
-            本機試用內建 PIN：9999（管理者）、1234（一般，週一 18:00–22:00）
+            
           </small>
         </div>
 
@@ -957,34 +957,24 @@
   <div id="installModal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>📲 安裝成手機桌面 App</h3>
+        <h3>📲 </h3>
         <button class="modal-close" data-close="installModal">✕</button>
       </div>
       <div class="modal-body">
         <div id="nativeInstallBox" class="hidden" style="text-align:center; padding-bottom: 6px;">
-          <button id="btnTriggerInstall" class="btn-primary" style="width:100%;">⚡ 立即一鍵安裝到主畫面</button>
+          <button id="btnTriggerInstall" class="btn-primary" style="width:100%;">⚡ </button>
         </div>
 
         <div class="log-record-card">
-          <strong>🤖 Android Chrome 安裝步驟</strong>
-          <span style="color: var(--text-sub); line-height: 1.6;">
-            1. 點擊瀏覽器右上角「<strong>⋮</strong>」選單。<br/>
-            2. 選擇「<strong>安裝應用程式</strong>」或「<strong>加到主畫面</strong>」。<br/>
-            3. 確認後即可於桌面以全螢幕獨立 App 開啟。
-          </span>
+
         </div>
 
         <div class="log-record-card">
-          <strong>🍎 iOS Safari 安裝步驟</strong>
-          <span style="color: var(--text-sub); line-height: 1.6;">
-            1. 請確認使用 <strong>Safari</strong> 瀏覽器開啟本頁。<br/>
-            2. 點擊底部工具列中央的「<strong>分享（↑）</strong>」按鈕。<br/>
-            3. 往下滑選擇「<strong>加入主畫面</strong>」並點選右上角「<strong>新增</strong>」。
-          </span>
+
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn-primary" data-close="installModal">我知道了</button>
+        <button class="btn-primary" data-close="installModal"></button>
       </div>
     </div>
   </div>
@@ -1086,9 +1076,9 @@
 
         // 動態注入 Web App Manifest（display: standalone）
         const manifest = {
-          name: 'OS-520 智慧實體開關控制器',
-          short_name: 'OS-520開關',
-          description: 'LinkIt 7697 網路遠端實體按壓二切開關控制器',
+          name: '智慧實體開關控制器',
+          short_name: '開關',
+          description: '網路遠端實體按壓二切開關控制器',
           start_url: window.location.href,
           display: 'standalone',
           orientation: 'portrait',
@@ -1211,9 +1201,9 @@
           if (day === 1 && mins >= 18 * 60 && mins <= 22 * 60) {
             return { ok: true, user: { name: '一般使用者(本機)', role: '一般' } };
           }
-          return { ok: false, message: '本機試用：1234 僅開放週一 18:00–22:00 使用' };
+          return { ok: false, message: '本機試用' };
         }
-        return { ok: false, message: 'PIN 碼錯誤（試用碼：9999 / 1234）' };
+        return { ok: false, message: 'PIN 碼錯誤' };
       }
 
       function appendDemoLog(userName, action, result) {
@@ -1383,7 +1373,7 @@
         $('uiModeBadge').textContent = cloud ? '雲端驗證模式' : '本機試用模式';
         $('pinModeHint').textContent = cloud
           ? '雲端驗證模式｜請輸入 4 碼 PIN 碼'
-          : '本機試用模式｜管理者 9999／一般 1234';
+          : '本機試用模式｜';
       }
 
       // =========================================================================
